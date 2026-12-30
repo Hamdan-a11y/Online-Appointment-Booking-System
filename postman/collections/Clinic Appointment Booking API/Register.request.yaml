@@ -1,0 +1,7 @@
+$kind: http-request
+url: http://127.0.0.1:5000/api/auth/register
+method: POST
+body:
+  type: json
+  content: '{ "name": "Postman User", "email": "postman@gmail.com", "password": "Password123", "phone": "03001234567" }'
+order: 2000

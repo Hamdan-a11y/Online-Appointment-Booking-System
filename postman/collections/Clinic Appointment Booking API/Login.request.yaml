@@ -1,0 +1,7 @@
+$kind: http-request
+url: http://127.0.0.1:5000/api/auth/login
+method: POST
+body:
+  type: json
+  content: '{ "email": "postman@gmail.com", "password": "Password123" }'
+order: 3000

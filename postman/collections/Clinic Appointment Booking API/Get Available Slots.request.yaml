@@ -1,0 +1,7 @@
+$kind: http-request
+url: http://127.0.0.1:5000/api/availability/1/slots?date=2027-01-06&serviceId=1
+method: GET
+queryParams:
+  date: 2027-01-06
+  serviceId: "1"
+order: 6000
