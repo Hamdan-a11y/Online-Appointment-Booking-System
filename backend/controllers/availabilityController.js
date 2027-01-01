@@ -13,6 +13,16 @@ const toTimeStr = (mins) => {
   return `${h}:${m}:00`;
 };
 
+// Helper: admin can manage anyone, a provider only themselves
+const canManageProvider = async (user, providerId) => {
+  if (user.role === 'admin') return true;
+  const [[own]] = await db.query(
+    'SELECT id FROM providers WHERE id = ? AND user_id = ?',
+    [providerId, user.id]
+  );
+  return Boolean(own);
+};
+
 // 1. Set weekly availability (Provider / Admin)
 exports.setAvailability = async (req, res) => {
   try {
@@ -20,6 +30,13 @@ exports.setAvailability = async (req, res) => {
     if (!provider_id || !day_of_week || !start_time || !end_time) {
       return res.status(400).json({ error: 'All fields are required' });
     }
+    if (toMinutes(start_time) >= toMinutes(end_time)) {
+      return res.status(400).json({ error: 'end_time must be after start_time' });
+    }
+    if (!(await canManageProvider(req.user, provider_id))) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
     const [result] = await db.query(
       'INSERT INTO provider_availability (provider_id, day_of_week, start_time, end_time) VALUES (?, ?, ?, ?)',
       [provider_id, day_of_week, start_time, end_time]
@@ -31,7 +48,7 @@ exports.setAvailability = async (req, res) => {
   }
 };
 
-// 2. Get free slots: GET /api/providers/:id/slots?date=2026-12-30&serviceId=1
+// 2. Get free slots: GET /api/providers/:id/slots?date=2027-01-10&serviceId=1
 exports.getAvailableSlots = async (req, res) => {
   try {
     const providerId = req.params.id;
@@ -70,6 +87,7 @@ exports.getAvailableSlots = async (req, res) => {
       end: toMinutes(b.end_time),
     }));
 
+    const now = new Date();
     const slots = [];
     for (const row of availRows) {
       let cur = toMinutes(row.start_time);
@@ -77,7 +95,8 @@ exports.getAvailableSlots = async (req, res) => {
       while (cur + service.duration <= end) {
         const slotEnd = cur + service.duration;
         const overlaps = busy.some(b => cur < b.end && slotEnd > b.start);
-        if (!overlaps) slots.push({ start_time: toTimeStr(cur), end_time: toTimeStr(slotEnd) });
+        const isPast = new Date(`${date}T${toTimeStr(cur)}`) <= now;
+        if (!overlaps && !isPast) slots.push({ start_time: toTimeStr(cur), end_time: toTimeStr(slotEnd) });
         cur += service.duration;
       }
     }
@@ -85,5 +104,47 @@ exports.getAvailableSlots = async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch slots' });
+  }
+};
+
+// 3. Block a date or time range (Provider / Admin)
+exports.blockSlot = async (req, res) => {
+  try {
+    const { provider_id, blocked_date, start_time, end_time, reason } = req.body;
+    if (!provider_id || !blocked_date) {
+      return res.status(400).json({ error: 'provider_id and blocked_date are required' });
+    }
+    if (Boolean(start_time) !== Boolean(end_time)) {
+      return res.status(400).json({ error: 'Send both start_time and end_time, or neither' });
+    }
+    if (start_time && toMinutes(start_time) >= toMinutes(end_time)) {
+      return res.status(400).json({ error: 'end_time must be after start_time' });
+    }
+    if (!(await canManageProvider(req.user, provider_id))) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    // Don't block over existing appointments
+    let sql = `SELECT id FROM appointments
+               WHERE provider_id = ? AND appointment_date = ? AND status IN ('pending', 'confirmed')`;
+    const params = [provider_id, blocked_date];
+    if (start_time) {
+      sql += ' AND start_time < ? AND end_time > ?';
+      params.push(end_time, start_time);
+    }
+    const [conflicts] = await db.query(sql, params);
+    if (conflicts.length > 0) {
+      return res.status(409).json({ error: 'Cancel or reschedule the appointments in this time first' });
+    }
+
+    const [result] = await db.query(
+      `INSERT INTO provider_blocked_slots (provider_id, blocked_date, start_time, end_time, reason)
+       VALUES (?, ?, ?, ?, ?)`,
+      [provider_id, blocked_date, start_time || null, end_time || null, reason || null]
+    );
+    res.status(201).json({ id: result.insertId, provider_id, blocked_date });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to block slot' });
   }
 };

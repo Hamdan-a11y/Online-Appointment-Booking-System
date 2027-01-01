@@ -19,6 +19,9 @@ export default function Navbar() {
           <>
             <Link className="nav-link text-white" to="/book">Book Appointment</Link>
             <Link className="nav-link text-white" to="/appointments">My Appointments</Link>
+            {(user.role === 'admin' || user.role === 'provider') && (
+              <Link className="nav-link text-white" to="/schedule">Schedule</Link>
+            )}
             {user.role === 'admin' && (
               <Link className="nav-link text-white" to="/admin">Admin</Link>
             )}

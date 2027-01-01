@@ -6,6 +6,7 @@ import Home from './pages/Home';
 import BookAppointment from './components/BookAppointment';
 import MyAppointments from './pages/MyAppointments';
 import AdminDashboard from './pages/AdminDashboard';
+import ProviderSchedule from './pages/ProviderSchedule';
 
 export default function App() {
   return (
@@ -18,6 +19,7 @@ export default function App() {
       <Route path='/book' element={<BookAppointment/>} />
       <Route path='/appointments' element={<MyAppointments/>} />
       <Route path='admin' element={<AdminDashboard/>} />
+      <Route path="/schedule" element={<ProviderSchedule />} />
     </Routes>
     </>
   );
