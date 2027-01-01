@@ -1,4 +1,5 @@
 const db =  require('../config/db');
+
 exports.getAllProviders = async (req, res) => {
     try {
       const [rows] = await db.query(

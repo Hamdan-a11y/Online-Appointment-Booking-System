@@ -8,5 +8,10 @@ appointmentController.createAppointment);
 router.get('/', verifyToken, appointmentController.getAppointments);
 router.patch('/:id/cancel', verifyToken,
     appointmentController.cancelAppointment);
-
+router.get('/:id/', verifyToken,
+    appointmentController.getAppointmentById);
+router.delete('/:id/', verifyToken,
+    appointmentController.cancelAppointment);
+router.put('/:id', verifyToken,
+    appointmentController.updateAppointment);
 module.exports = router;

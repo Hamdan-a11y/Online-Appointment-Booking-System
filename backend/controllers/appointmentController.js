@@ -122,3 +122,84 @@ exports.cancelAppointment = async (req, res) => {
     res.status(500).json({ error: 'Failed to cancel appointment' });
   }
 };
+exports.getAppointmentById = async (req, res) => {
+  try {
+    const [[appointment]] = await db.query(
+      `SELECT a.*, s.service_name, s.price,
+              c.name AS customer_name, pu.name AS provider_name, p.user_id AS provider_user_id
+       FROM appointments a
+       INNER JOIN services s ON a.service_id = s.id
+       INNER JOIN users c ON a.customer_id = c.id
+       INNER JOIN providers p ON a.provider_id = p.id
+       INNER JOIN users pu ON p.user_id = pu.id
+       WHERE a.id = ?`,
+      [req.params.id]
+    );
+    if (!appointment) return res.status(404).json({ error: 'Appointment not found' });
+
+    const isAllowed =
+      req.user.role === 'admin' ||
+      appointment.customer_id === req.user.id ||
+      appointment.provider_user_id === req.user.id;
+
+    if (!isAllowed) return res.status(403).json({ error: 'Access denied' });
+
+    res.json(appointment);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to fetch appointment' });
+  }
+};
+exports.updateAppointment = async (req, res) => {
+  try {
+    const { status, appointment_date, start_time } = req.body;
+    const [[appointment]] = await db.query(
+      `SELECT a.*, p.user_id AS provider_user_id, s.duration
+       FROM appointments a
+       INNER JOIN providers p ON a.provider_id = p.id
+       INNER JOIN services s ON a.service_id = s.id
+       WHERE a.id = ?`,
+      [req.params.id]
+    );
+    if (!appointment) return res.status(404).json({ error: 'Appointment not found' });
+
+    const isOwner =
+      req.user.role === 'admin' ||
+      appointment.customer_id === req.user.id ||
+      appointment.provider_user_id === req.user.id;
+    if (!isOwner) return res.status(403).json({ error: 'Access denied' });
+
+    // 1. Update status (only admin or provider can confirm/complete)
+    if (status) {
+      if (req.user.role === 'customer' && status !== 'cancelled') {
+        return res.status(403).json({ error: 'Only provider or admin can confirm/complete' });
+      }
+      await db.query('UPDATE appointments SET status = ? WHERE id = ?', [status, req.params.id]);
+    }
+
+    // 2. Reschedule date/time (if provided)
+    if (appointment_date && start_time) {
+      if (new Date(`${appointment_date}T${start_time}`) <= new Date()) {
+        return res.status(400).json({ error: 'Cannot reschedule to the past' });
+      }
+      const end_time = addMinutes(start_time, appointment.duration);
+      const [conflicts] = await db.query(
+        `SELECT id FROM appointments
+         WHERE provider_id = ? AND appointment_date = ? AND status IN ('pending', 'confirmed')
+         AND id != ? AND start_time < ? AND end_time > ?`,
+        [appointment.provider_id, appointment_date, req.params.id, end_time, start_time]
+      );
+      if (conflicts.length > 0) return res.status(409).json({ error: 'New slot is already booked' });
+
+      await db.query(
+        'UPDATE appointments SET appointment_date = ?, start_time = ?, end_time = ? WHERE id = ?',
+        [appointment_date, start_time, end_time, req.params.id]
+      );
+    }
+
+    res.json({ message: 'Appointment updated' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to update appointment' });
+  }
+};
